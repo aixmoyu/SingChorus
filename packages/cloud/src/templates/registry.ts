@@ -19,6 +19,8 @@ import clientTemplate from './client/default/template.json';
 import clientConfig from './client/default/config.json';
 import clientTsTemplate from './client/default-ts/template.json';
 import clientTsConfig from './client/default-ts/config.json';
+import clientRemoteTemplate from './client/default-remote/template.json';
+import clientRemoteConfig from './client/default-remote/config.json';
 import dockerTemplate from './docker/default/template.json';
 import dockerConfig from './docker/default/config.json';
 
@@ -28,6 +30,7 @@ const serverCfg = serverConfig as OverallConfigFile;
 const serverCfCfg = serverCfConfig as OverallConfigFile;
 const clientCfg = clientConfig as OverallConfigFile;
 const clientTsCfg = clientTsConfig as OverallConfigFile;
+const clientRemoteCfg = clientRemoteConfig as OverallConfigFile;
 // select param 的字面量推导类型与 zod 联合类型不重叠，先经 unknown 中转
 const dockerCfg = dockerConfig as unknown as OverallConfigFile;
 
@@ -138,6 +141,20 @@ export const templateSeeds: TemplateSeed[] = [
     singbox_compat: clientTsCfg.singbox_compat ?? null,
   },
   {
+    id: 'client-default-remote',
+    category: 'overall-client',
+    name: clientRemoteCfg.name!,
+    version: clientRemoteCfg.version!,
+    server_template: null,
+    client_template: null,
+    template_content: JSON.stringify(clientRemoteTemplate),
+    config: JSON.stringify(clientRemoteConfig),
+    entry_script: null,
+    params: JSON.stringify(clientRemoteCfg.params),
+    description: clientRemoteCfg.description ?? null,
+    singbox_compat: clientRemoteCfg.singbox_compat ?? null,
+  },
+  {
     id: 'docker-default',
     category: 'overall-docker',
     name: dockerCfg.name ?? 'Default Docker Compose',
@@ -171,5 +188,6 @@ export const seedOverallConfigs: Record<string, OverallConfigFile> = {
   'server-default-cf': serverCfCfg,
   'client-default': clientCfg,
   'client-default-ts': clientTsCfg,
+  'client-default-remote': clientRemoteCfg,
   'docker-default': dockerCfg,
 };

@@ -1,0 +1,8 @@
+{
+  "$schema": "../../overall-config.schema.json",
+  "name": "Default Client Config (LAN Remote Control)",
+  "version": "1.0.0",
+  "description": "基于无 Tailscale 客户端的局域网远程控制预设；API 固定监听 0.0.0.0:9090，密钥为 admin，仪表板路径为 /dashboard/。",
+  "singbox_compat": ">=1.14.0 <1.16.0",
+  "params": []
+}
