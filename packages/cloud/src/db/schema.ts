@@ -2,52 +2,47 @@ import type { D1Database } from '@cloudflare/workers-types';
 import { seedIfEmpty } from './seed';
 
 /**
- * Memoized per isolate. The DDL/idempotent setup (~21 D1 statements) runs once
- * per isolate instead of once per request — D1 calls count against the Workers
- * subrequest budget (50 on the free plan), so re-running them on every request
- * starves heavyweight handlers (e.g. tag checks) and surfaces as 500s.
+ * Cache only completed initialization, per binding. Pending D1 work belongs
+ * to the request that started it: sharing its Promise lets a disconnected
+ * request poison later requests with an unresolvable cross-request Promise.
+ * Concurrent cold requests initialize independently using idempotent SQL;
+ * successful warm requests skip setup without retaining request-owned work.
  */
-let initPromise: Promise<void> | null = null;
+let initializedDatabases = new WeakSet<D1Database>();
 
-export function ensureDatabaseInitialized(db: D1Database): Promise<void> {
-  if (!initPromise) {
-    initPromise = doInitialize(db).catch((err) => {
-      initPromise = null; // allow retry on the next request
-      throw err;
-    });
-  }
-  return initPromise;
+export async function ensureDatabaseInitialized(db: D1Database): Promise<void> {
+  if (initializedDatabases.has(db)) return;
+  await initializeDatabase(db);
+  await seedIfEmpty(db);
+  initializedDatabases.add(db);
 }
 
 /** Test-only: drop the per-isolate memo so the next request re-runs setup.
  * vitest-pool-workers shares module state across tests while D1 storage is
  * reset per test — without this, later tests would see an uninitialized DB. */
 export function resetDatabaseInitCache(): void {
-  initPromise = null;
-}
-
-async function doInitialize(db: D1Database): Promise<void> {
-  await initializeDatabase(db);
-  await seedIfEmpty(db).catch(() => { /* table may not exist yet */ });
+  initializedDatabases = new WeakSet<D1Database>();
 }
 
 export async function initializeDatabase(db: D1Database): Promise<void> {
   try { await db.prepare('PRAGMA foreign_keys = ON').run(); } catch { /* pragma not available in all environments */ }
 
-  // Create tables eagerly so the database works in any environment (test/local/production)
-  for (const stmt of CREATE_TABLES) {
-    try { await db.prepare(stmt).run(); } catch { /* table may already exist */ }
-  }
-
-  // Create indexes
-  for (const stmt of CREATE_INDEXES) {
-    try { await db.prepare(stmt).run(); } catch { /* index may already exist */ }
-  }
+  // IF NOT EXISTS makes concurrent cold starts safe. Batch setup to avoid
+  // paying a network round trip and a subrequest for every table/index.
+  // Let real failures propagate so a later request can retry initialization.
+  await db.batch(CREATE_TABLES.map(stmt => db.prepare(stmt)));
+  // The Node SQLite adapter prepares eagerly, so tables must exist before
+  // preparing their indexes (D1 itself prepares on execution).
+  await db.batch(CREATE_INDEXES.map(stmt => db.prepare(stmt)));
 
   // Idempotent column additions for databases created before the columns were
   // part of the CREATE TABLE statements above (fresh DBs no-op-fail here).
   for (const stmt of ALTER_TABLES) {
-    try { await db.prepare(stmt).run(); } catch { /* column may already exist */ }
+    try {
+      await db.prepare(stmt).run();
+    } catch (err) {
+      if (!(err instanceof Error) || !/duplicate column name/i.test(err.message)) throw err;
+    }
   }
 }
 

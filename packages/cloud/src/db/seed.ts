@@ -9,8 +9,8 @@ import { templateSeeds } from '../templates/registry';
  * about them (UPDATE alone affects 0 rows).
  */
 export async function refreshSeedTemplates(db: D1Database): Promise<void> {
-  for (const t of templateSeeds) {
-    await db.prepare(
+  await db.batch(templateSeeds.map(t =>
+    db.prepare(
       `INSERT INTO templates (id, category, name, version, server_template, client_template,
          template_content, config, entry_script, params, description, singbox_compat)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -32,35 +32,15 @@ export async function refreshSeedTemplates(db: D1Database): Promise<void> {
       t.server_template, t.client_template,
       t.template_content, t.config, t.entry_script,
       t.params, t.description, t.singbox_compat,
-    ).run();
-  }
+    ),
+  ));
 }
 
 /**
- * Keep seed templates in sync with the code. `seedIfEmpty` handles fresh
- * databases; on existing databases it refreshes the built-in seeds.
+ * The same atomic upsert handles fresh and existing databases. Independent
+ * cold requests can race here, so checking COUNT then INSERT is not safe.
+ * Custom templates remain untouched, and a failed batch can be retried.
  */
 export async function seedIfEmpty(db: D1Database): Promise<void> {
-  const existing = await db.prepare('SELECT COUNT(*) as count FROM templates').first();
-  const count = (existing as any)?.count ?? 0;
-  if (count > 0) {
-    // Database already has templates — still refresh the built-in seeds so
-    // a code deploy updates them (custom templates are never touched).
-    await refreshSeedTemplates(db);
-    return;
-  }
-
-  for (const t of templateSeeds) {
-    await db.prepare(
-      `INSERT INTO templates (id, category, name, version, server_template, client_template, template_content, config, entry_script, params, description, singbox_compat)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(
-      t.id, t.category, t.name, t.version,
-      t.server_template, t.client_template,
-      t.template_content, t.config, t.entry_script,
-      t.params, t.description, t.singbox_compat,
-    ).run();
-  }
-
-  console.log(`Seeded database: ${templateSeeds.length} templates`);
+  await refreshSeedTemplates(db);
 }

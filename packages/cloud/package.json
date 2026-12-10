@@ -48,6 +48,7 @@
     "@types/better-sqlite3": "^7.6.13",
     "@types/semver": "^7.5.8",
     "esbuild": "^0.25.5",
+    "miniflare": "4.20250906.0",
     "tsx": "^4.19.1"
   }
 }
